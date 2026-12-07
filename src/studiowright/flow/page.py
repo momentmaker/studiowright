@@ -106,11 +106,16 @@ def model_entry(label: str | None, caption: str | None, text: str) -> ModelEntry
     from the end of the entry's whole text."""
     caption = " ".join((caption or "").split())
     if label is not None:
-        return ModelEntry(" ".join(label.split()), caption)
+        return ModelEntry(_plain_name(label), caption)
     name = " ".join(text.split())
     if caption and name.endswith(caption):
-        name = name[: -len(caption)].strip()
-    return ModelEntry(name, caption)
+        name = name[: -len(caption)]
+    return ModelEntry(_plain_name(name), caption)
+
+
+def _plain_name(raw: str) -> str:
+    """The name without the decorative emoji Flow puts before it."""
+    return re.sub(r"^\W+", "", " ".join(raw.split()))
 
 
 #: How long Flow may upscale before the sized download begins.

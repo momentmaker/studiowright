@@ -955,7 +955,7 @@ def models(obj: dict[str, str], project: str | None, as_json: bool) -> None:
     """Image models Flow offers, with any caption (such as a retirement date) beside them."""
     entries = _run(lambda studio: studio.image_models(project), obj["profile"])
     if as_json:
-        click.echo(json.dumps(entries, indent=1))
+        click.echo(json.dumps(entries, indent=1, ensure_ascii=False))
         return
     for entry in entries:
         click.echo(entry["name"] + (f"  ({entry['caption']})" if entry["caption"] else ""))
