@@ -678,14 +678,31 @@ class FlowPage:
         if await items.count() != 1:
             await self.page.keyboard.press("Escape")
             return False
+        before = await self.attachments()
         await items.first.click()
-        add = self.page.locator(s.PICKER_ADD)
-        with contextlib.suppress(Exception):
-            await add.first.wait_for(state="visible", timeout=1500)
-        if await add.count():
-            await add.first.click()
+        await self._confirm_pick(before)
         log.info("attached %s (%s) from the picker", media_id, name)
         return True
+
+    async def _confirm_pick(self, before: int) -> None:
+        """Finish a picker choice once its item has been clicked.
+
+        Flow sometimes attaches the medium on the item click alone and removes the Add
+        button while it is being clicked; other times only the Add button attaches it. Add
+        is clicked only while nothing new is attached, so a medium is never attached twice,
+        and a button that vanishes mid-click is no error: the caller's wait for the
+        attachment decides.
+        """
+        add = self.page.locator(s.PICKER_ADD).first
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if await self.attachments() > before:
+                return
+            if await add.count():
+                with contextlib.suppress(PlaywrightTimeout):
+                    await add.click(timeout=2000)
+                return
+            await asyncio.sleep(0.1)
 
     async def _tile_menu(self, media_id: str, item_selector: str) -> None:
         img = await self._media_img(media_id)
@@ -763,7 +780,7 @@ class FlowPage:
             await self.page.keyboard.press("Escape")
             raise AssetNotFound(f"media {media_id} is not offered in the frame picker")
         await match.first.click()
-        await self.page.locator(s.PICKER_ADD).first.click()
+        await self._confirm_pick(before)
         await self._wait_attachments(before + 1)
 
     # --- generate ---------------------------------------------------------------------
