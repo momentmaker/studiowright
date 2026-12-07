@@ -95,6 +95,24 @@ class VideoClip:
     workflow_id: str | None = None
 
 
+@dataclass(frozen=True)
+class ModelEntry:
+    name: str
+    caption: str
+
+
+def model_entry(label: str | None, caption: str | None, text: str) -> ModelEntry:
+    """One model menu entry. Older menus have no label element: then the caption, if any, is cut
+    from the end of the entry's whole text."""
+    caption = " ".join((caption or "").split())
+    if label is not None:
+        return ModelEntry(" ".join(label.split()), caption)
+    name = " ".join(text.split())
+    if caption and name.endswith(caption):
+        name = name[: -len(caption)].strip()
+    return ModelEntry(name, caption)
+
+
 #: How long Flow may upscale before the sized download begins.
 UPSCALE_START_S = 420
 #: The RPC behind a sized (upscaled) download.
@@ -552,6 +570,31 @@ class FlowPage:
                 f"Flow switched the model to {shown!r} at {options.aspect.value}; "
                 f"{options.model.label!r} does not make that aspect"
             )
+
+    async def image_models(self) -> list[ModelEntry]:
+        """The image models the menu offers, with any caption (a retirement date) beside them."""
+        pane = await self._settings_pane()
+        await self._radio(pane, icon=s.MODE_IMAGE)
+        pane = await self._settings_pane()
+        if not await pane.locator(s.MODEL_MENU_BUTTON).count():
+            raise FlowError("the model menu is hidden at this aspect; pick 1:1 and try again")
+        await pane.locator(s.MODEL_MENU_BUTTON).first.click()
+        entries = self.page.locator(s.MENU_ITEM)
+        await entries.first.wait_for(state="visible", timeout=5000)
+        found = []
+        for index in range(await entries.count()):
+            entry = entries.nth(index)
+            label = entry.locator(s.MODEL_LABEL)
+            caption = entry.locator(s.MODEL_CAPTION)
+            found.append(
+                model_entry(
+                    await label.first.inner_text() if await label.count() else None,
+                    await caption.first.inner_text() if await caption.count() else None,
+                    await entry.inner_text(),
+                )
+            )
+        await self.page.keyboard.press("Escape")
+        return found
 
     async def apply_video_options(self, options: VideoOptions) -> int | None:
         """Set every video option; returns the credit price the pane shows, if readable."""

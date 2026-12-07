@@ -423,6 +423,16 @@ class Studio:
         finally:
             self._download_lock.release()
 
+    async def image_models(self, project: str | None = None) -> list[dict[str, str]]:
+        """The image models Flow's menu offers, each with the caption Flow shows beside it."""
+        await self._locked()
+        try:
+            project_id = await self._project(project)
+            flow = await FlowPage.open(self.session, project_id)
+            return [{"name": e.name, "caption": e.caption} for e in await flow.image_models()]
+        finally:
+            self._lock.release()
+
     async def rename(self, names: dict[str, str], project: str | None = None) -> dict[str, Any]:
         """Give media display names in Flow's project grid (e.g. I01 for a keyframe, V01 for its
         clip), so a person can find them in the project by eye.

@@ -947,6 +947,20 @@ def credits(obj: dict[str, str]) -> None:
     click.echo(f"Flow Music: {music['credits_remaining']} credits ({music['plan']})")
 
 
+@main.command("models")
+@click.option("--project", default=None, help="Project id; defaults to the default project.")
+@click.option("--json", "as_json", is_flag=True, help="Print JSON.")
+@click.pass_obj
+def models(obj: dict[str, str], project: str | None, as_json: bool) -> None:
+    """Image models Flow offers, with any caption (such as a retirement date) beside them."""
+    entries = _run(lambda studio: studio.image_models(project), obj["profile"])
+    if as_json:
+        click.echo(json.dumps(entries, indent=1))
+        return
+    for entry in entries:
+        click.echo(entry["name"] + (f"  ({entry['caption']})" if entry["caption"] else ""))
+
+
 @main.command()
 @click.option("--project", help="Project to check; defaults to the default project.")
 @click.option("--music", is_flag=True, help="Also check Flow Music (free).")
