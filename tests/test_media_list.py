@@ -165,3 +165,9 @@ async def test_unwanted_replies_are_ignored() -> None:
     watch._cdp = FakeCdp(b"")  # type: ignore[assignment]
     watch._on_response(response_event("ngNC2"))
     assert watch._replies == {}
+
+
+def test_each_medium_carries_the_id_its_edit_view_opens_by() -> None:
+    # Since December 2026 an image's edit view opens only by its workflow id, never its media id.
+    edit_ids = {item.media_id: item.edit_id for item in r.project_media(list_payload(), PROJECT)}
+    assert edit_ids == {NEW_IMG: wf(4), OLD_IMG: wf(1), CLIP: wf(2), UPLOAD: wf(3)}

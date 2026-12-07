@@ -26,8 +26,34 @@ def test_image_model_accepts_value_or_name(value: str, expected: o.ImageModel) -
 
 
 @pytest.mark.parametrize("aspect", ["16:9", "4:3", "1:1", "3:4", "9:16"])
-def test_every_image_aspect_has_an_icon(aspect: str) -> None:
-    assert o.ImageOptions.build(aspect=aspect).aspect.icon.startswith("crop_")
+def test_the_classic_aspects_keep_their_icons_for_the_video_pane(aspect: str) -> None:
+    icon = o.ImageOptions.build(aspect=aspect).aspect.icon
+    assert icon is not None and icon.startswith("crop_")
+
+
+@pytest.mark.parametrize(
+    ("aspect", "entry"),
+    [
+        ("16:9", "16:9 Widescreen"),
+        ("4:1", "4:1 Panoramic"),
+        ("21:9", "21:9 Cinematic"),
+        ("1:8", "1:8 Skyscraper"),
+        ("1:1", "1:1 Profile"),
+    ],
+)
+def test_an_image_aspect_finds_its_entry_in_the_aspect_menu(aspect: str, entry: str) -> None:
+    assert o.aspect_menu_pattern(o.ImageOptions.build(aspect=aspect).aspect).search(entry)
+
+
+@pytest.mark.parametrize(("aspect", "entry"), [("4:1", "4:16 Other"), ("1:1", "21:9 Cinematic")])
+def test_an_aspect_never_matches_a_longer_ratio(aspect: str, entry: str) -> None:
+    assert not o.aspect_menu_pattern(o.ImageOptions.build(aspect=aspect).aspect).search(entry)
+
+
+def test_the_new_wide_and_tall_ratios_are_image_only() -> None:
+    assert o.ImageOptions.build(aspect="21:9").aspect.icon is None
+    with pytest.raises(o.OptionError, match="16:9 or 9:16"):
+        o.VideoOptions.build(aspect="21:9")
 
 
 def test_unknown_values_name_the_choices() -> None:
@@ -96,3 +122,11 @@ def test_omni_1_2_takes_any_whole_second_from_3_to_15() -> None:
     with pytest.raises(o.OptionError, match=r"\(4, 6, 8, 10\)"):
         o.VideoOptions.build(model="omni-flash", duration=5)
     assert o.VideoModel.VEO_LITE.durations == ()
+
+
+def test_only_nano_banana_2_1_makes_the_new_ratios() -> None:
+    assert o.ImageOptions.build(model="nano-banana-2.1", aspect="4:1").aspect is o.Aspect.PANORAMIC
+    with pytest.raises(o.OptionError, match=r"Nano Banana 2\.1"):
+        o.ImageOptions.build(model="nano-banana-pro", aspect="21:9")
+    with pytest.raises(o.OptionError, match=r"Nano Banana 2\.1"):
+        o.ImageOptions.build(model="nano-banana-2-lite", aspect="3:2")

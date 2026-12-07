@@ -22,6 +22,7 @@ from studiowright.flow.options import (
     ImageModel,
     VideoModel,
     VideoOptions,
+    aspect_menu_pattern,
     count_pattern,
 )
 from studiowright.flow.page import GRID_TILES_JS, SCROLL_TOP_JS, FlowError, FlowPage
@@ -82,6 +83,15 @@ class Doctor:
             pass
 
 
+def missing_aspects(entries: Sequence[str]) -> list[str]:
+    """Aspects with no entry in the image pane's aspect menu."""
+    return [
+        aspect.value
+        for aspect in Aspect
+        if not any(aspect_menu_pattern(aspect).search(entry) for entry in entries)
+    ]
+
+
 def missing_labels(offered: Sequence[str], wanted: Sequence[str]) -> list[str]:
     """Model labels with no menu entry ending in them (entries may start with an icon)."""
     return [
@@ -137,14 +147,14 @@ async def check_project_page(doctor: Doctor, flow: FlowPage) -> None:
     async def image_options() -> str:
         pane = await flow._settings_pane()
         await flow._radio(pane, icon=s.MODE_IMAGE)
+        await pane.locator(s.ASPECT_MENU_BUTTON).first.click(timeout=5000)
+        entries = page.locator(s.MENU_ITEM_RADIO)
+        await entries.first.wait_for(state="visible", timeout=5000)
+        missing = missing_aspects([await e.inner_text() for e in await entries.all()])
+        await close_popups()
+        pane = await flow._settings_pane()
+        await flow._radio(pane, icon=s.MODE_IMAGE)
         radios = pane.locator(s.RADIO)
-        missing = [
-            aspect.value
-            for aspect in Aspect
-            if not await radios.filter(
-                has=page.locator(f"mat-icon:text-is('{aspect.icon}')")
-            ).count()
-        ]
         for n in COUNTS:
             if not await radios.filter(has_text=count_pattern(n)).count():
                 missing.append(f"x{n}")
@@ -205,12 +215,12 @@ async def check_project_page(doctor: Doctor, flow: FlowPage) -> None:
         await close_popups()
         return "the toolbar's add menu offers upload"
 
-    media_id: str | None = None
+    edit_id: str | None = None
 
     async def media_list() -> str | tuple[str, str]:
-        nonlocal media_id
+        nonlocal edit_id
         items = await flow.list_media()
-        media_id = next((i.media_id for i in items if i.kind == "image"), None)
+        edit_id = next((i.edit_id for i in items if i.kind == "image" and i.edit_id), None)
         if not items:
             return WARN, "the project lists no media"
         if items[0].created is None:
@@ -218,17 +228,17 @@ async def check_project_page(doctor: Doctor, flow: FlowPage) -> None:
         return f"{len(items)} media read from Flow's own list"
 
     async def edit_view() -> str | tuple[str, str]:
-        if media_id is None:
+        if edit_id is None:
             return WARN, "no image in the project; the edit view was not checked"
         try:
-            urls = await flow.edit_view_urls(media_id)
-            await need(s.EDIT_DOWNLOAD, "the edit view's download button", 15)
+            # Opens by the image's edit id and waits until the image has loaded.
+            sizes = await flow.download_sizes(edit_id)
             await need(s.EDIT_TITLE, "the edit view's title field")
         finally:
             await flow.reload()
-        if "image" not in urls:
-            raise FlowError("the edit view's replies carried no signed image URL")
-        return "download button, title field and a signed URL"
+        if not any(size.upper().startswith("1K") for size in sizes):
+            raise FlowError(f"the download menu offers no original size: {sizes}")
+        return f"title field and download sizes {', '.join(t.split()[0] for t in sizes)}"
 
     async def step(name: str, probe: Probe) -> None:
         if not await doctor.run(name, probe):

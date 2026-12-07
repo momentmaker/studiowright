@@ -22,7 +22,11 @@ OVERLAY = ".cdk-overlay-pane"
 SETTINGS_PANE = f"{OVERLAY}:has([role='radiogroup'])"
 RADIO = "[role='radio']"
 MENU_ITEM = "[role='menuitem']"
-MODEL_MENU_BUTTON = f"button{icon('arrow_drop_down')}"
+#: Since December 2026 the image pane picks its aspect from a dropdown placed before the
+#: model's, so the model button must skip it.
+ASPECT_MENU_BUTTON = "button.aspect-ratio-menu-trigger"
+MENU_ITEM_RADIO = "[role='menuitemradio']"
+MODEL_MENU_BUTTON = f"button{icon('arrow_drop_down')}:not(.aspect-ratio-menu-trigger)"
 #: A model menu entry's name; a caption beside it may say when the model retires.
 MODEL_LABEL = "span.label"
 MODEL_CAPTION = "span.caption"

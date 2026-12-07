@@ -26,10 +26,20 @@ from studiowright.browser import ChromeSession, DownloadCatcher, ensure_renderin
 from studiowright.flow import batchexecute as be
 from studiowright.flow import replies
 from studiowright.flow import selectors as s
-from studiowright.flow.options import ImageOptions, VideoOptions, count_pattern, duration_pattern
+from studiowright.flow.options import (
+    Aspect,
+    ImageOptions,
+    VideoOptions,
+    aspect_menu_pattern,
+    count_pattern,
+    duration_pattern,
+)
 from studiowright.pacing import env_seconds
 
 log = logging.getLogger("studiowright.flow")
+
+#: How long one load of an edit view may stay empty before it is opened again.
+EDIT_VIEW_RETRY_S = 15
 
 FLOW_ROOT = "https://flow.google.com/"
 IMAGE_RPC = "ogiZ0b"
@@ -443,6 +453,12 @@ class FlowPage:
             await self.page.wait_for_timeout(150)
 
     async def _model(self, pane: Locator, label: str) -> None:
+        if not await pane.locator(s.MODEL_MENU_BUTTON).count():
+            # The image pane hides its model menu for ratios only one model makes (21:9, 4:1…).
+            shown = (await self.chip_lines() or [""])[0]
+            if shown.endswith(label):
+                return
+            raise FlowError(f"Flow offers only {shown!r} for this aspect, not {label!r}")
         button = pane.locator(s.MODEL_MENU_BUTTON).first
         current = " ".join((await button.inner_text()).replace("arrow_drop_down", "").split())
         if current.endswith(label):
@@ -461,6 +477,27 @@ class FlowPage:
             await self.page.keyboard.press("Escape")
             raise FlowError(f"the model {label!r} is not offered on this account") from exc
         await item.first.click()
+        await self.page.wait_for_timeout(200)
+
+    async def _aspect(self, pane: Locator, aspect: Aspect) -> None:
+        """Pick the aspect from the image pane's menu, or as a radio (video, older image panes)."""
+        trigger = pane.locator(s.ASPECT_MENU_BUTTON)
+        if not await trigger.count():
+            if aspect.icon is None:
+                raise FlowError(f"Flow offers no {aspect.value} aspect here")
+            await self._radio(pane, icon=aspect.icon)
+            return
+        pattern = aspect_menu_pattern(aspect)
+        if pattern.search(await trigger.first.inner_text()):
+            return
+        await trigger.first.click()
+        entry = self.page.locator(s.MENU_ITEM_RADIO).filter(has_text=pattern)
+        try:
+            await entry.first.wait_for(state="visible", timeout=5000)
+        except Exception as exc:
+            await self.page.keyboard.press("Escape")
+            raise FlowError(f"Flow offers no {aspect.value} aspect here") from exc
+        await entry.first.click()
         await self.page.wait_for_timeout(200)
 
     async def _duration(self, pane: Locator, seconds: int) -> None:
@@ -501,11 +538,20 @@ class FlowPage:
             return
         pane = await self._settings_pane()
         await self._radio(pane, icon=s.MODE_IMAGE)
+        # The aspect first: a ratio only one model makes switches the model and hides its menu.
+        await self._aspect(pane, options.aspect)
+        pane = await self._settings_pane()
         await self._model(pane, options.model.label)
-        await self._radio(pane, icon=options.aspect.icon)
+        pane = await self._settings_pane()
         await self._radio(pane, text=count_pattern(options.count))
         await self.page.keyboard.press("Escape")
         await self.page.wait_for_timeout(250)
+        shown = (await self.chip_lines() or [""])[0]
+        if not shown.endswith(options.model.label):
+            raise FlowError(
+                f"Flow switched the model to {shown!r} at {options.aspect.value}; "
+                f"{options.model.label!r} does not make that aspect"
+            )
 
     async def apply_video_options(self, options: VideoOptions) -> int | None:
         """Set every video option; returns the credit price the pane shows, if readable."""
@@ -513,7 +559,7 @@ class FlowPage:
         await self._radio(pane, icon=s.MODE_VIDEO)
         await self._radio(pane, icon=options.mode.icon)
         await self._model(pane, options.model.label)
-        await self._radio(pane, icon=options.aspect.icon)
+        await self._aspect(pane, options.aspect)
         if options.resolution:
             await self._radio(pane, text=options.resolution)
         if options.duration:
@@ -1006,6 +1052,37 @@ class FlowPage:
             await box.blur()
         await self.page.wait_for_timeout(1000)
 
+    async def _open_loaded_edit_view(self, item_id: str, button: Locator) -> None:
+        """Open the edit view and wait until it has loaded the medium (its download button
+        turns enabled). Since December 2026 a fresh image's edit view stays empty for a while
+        and does not fill in by itself, so it is opened again every so often."""
+        deadline = time.monotonic() + env_seconds("STUDIOWRIGHT_EDIT_VIEW_TIMEOUT_S", 150)
+        while True:
+            await self.page.goto(f"{self.url}/edit/{item_id}", wait_until="domcontentloaded")
+            await button.wait_for(state="visible", timeout=15_000)
+            retry_at = time.monotonic() + EDIT_VIEW_RETRY_S
+            while await button.is_disabled():
+                if time.monotonic() > deadline:
+                    raise FlowError("the download button stayed disabled in the edit view")
+                if time.monotonic() > retry_at:
+                    break
+                await asyncio.sleep(0.25)
+            else:
+                return
+            log.info("edit view of %s not loaded yet; opening it again", item_id)
+
+    async def download_sizes(self, item_id: str) -> list[str]:
+        """The entries of a medium's download menu (e.g. "1K Original size"), without
+        downloading anything."""
+        button = self.page.locator(s.EDIT_DOWNLOAD).first
+        await self._open_loaded_edit_view(item_id, button)
+        await button.click()
+        entries = self.page.locator(f"{s.OVERLAY} {s.MENU_ITEM}")
+        await entries.first.wait_for(state="visible", timeout=5000)
+        texts = [" ".join(t.split()) for t in await entries.all_inner_texts()]
+        await self.page.keyboard.press("Escape")
+        return texts
+
     async def download_size(
         self, item_id: str, size: str, folder: Path, timeout_s: float = 900, *, back: bool = True
     ) -> Path:
@@ -1014,17 +1091,9 @@ class FlowPage:
         The size token is the start of the menu entry, which Flow does not translate.
         Upscaling happens in Flow and can take a while before the file arrives.
         """
-        # The edit view opens by media id or by workflow id alike.
-        await self.page.goto(f"{self.url}/edit/{item_id}", wait_until="domcontentloaded")
         button = self.page.locator(s.EDIT_DOWNLOAD).first
         try:
-            await button.wait_for(state="visible", timeout=15_000)
-            # The button stays disabled until the edit view has loaded the medium.
-            deadline = time.monotonic() + 45
-            while await button.is_disabled():
-                if time.monotonic() > deadline:
-                    raise FlowError("the download button stayed disabled in the edit view")
-                await asyncio.sleep(0.25)
+            await self._open_loaded_edit_view(item_id, button)
             async with DownloadCatcher(self.session, folder) as catcher:
                 await button.click()
                 # Uploads have no size menu: the button saves the original straight away.

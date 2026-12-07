@@ -66,16 +66,35 @@ class Aspect(Enum):
     SQUARE = "1:1"
     PORTRAIT_3_4 = "3:4"
     PORTRAIT = "9:16"
+    #: Image-only ratios Flow's aspect menu added in December 2026.
+    WIDE_BANNER = "8:1"
+    PANORAMIC = "4:1"
+    CINEMATIC = "21:9"
+    PHOTO = "3:2"
+    PRINT = "5:4"
+    SKYSCRAPER = "1:8"
+    TALL_BANNER = "1:4"
+    POSTER = "2:3"
+    SOCIAL = "4:5"
 
     @property
-    def icon(self) -> str:
+    def icon(self) -> str | None:
+        """The radio icon of the video pane (and of the image pane before December 2026)."""
         return {
             Aspect.LANDSCAPE: "crop_16_9",
             Aspect.LANDSCAPE_4_3: "crop_landscape",
             Aspect.SQUARE: "crop_square",
             Aspect.PORTRAIT_3_4: "crop_portrait",
             Aspect.PORTRAIT: "crop_9_16",
-        }[self]
+        }.get(self)
+
+
+def aspect_menu_pattern(aspect: Aspect) -> re.Pattern[str]:
+    """Matches the image pane's aspect menu entry ("16:9 Widescreen").
+
+    The ratio is not translated, so it is the handle in every locale.
+    """
+    return re.compile(rf"^\s*{re.escape(aspect.value)}(?![\d:])")
 
 
 VIDEO_ASPECTS = (Aspect.LANDSCAPE, Aspect.PORTRAIT)
@@ -121,7 +140,12 @@ class ImageOptions:
     ) -> ImageOptions:
         if count not in COUNTS:
             raise OptionError(f"count must be one of {COUNTS}, got {count}")
-        return cls(_parse_enum(ImageModel, model), _parse_enum(Aspect, aspect), count)
+        model_ = _parse_enum(ImageModel, model)
+        aspect_ = _parse_enum(Aspect, aspect)
+        # Flow offers the ratios it added in December 2026 with Nano Banana 2.1 alone.
+        if aspect_.icon is None and model_ is not ImageModel.NANO_BANANA_2_1:
+            raise OptionError(f"only Nano Banana 2.1 makes {aspect_.value} images")
+        return cls(model_, aspect_, count)
 
 
 @dataclass(frozen=True)

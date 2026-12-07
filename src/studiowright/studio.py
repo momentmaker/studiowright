@@ -38,7 +38,7 @@ from studiowright.flow.page import (
     UpscaleRefused,
     suffix_for,
 )
-from studiowright.flow.replies import is_uuid
+from studiowright.flow.replies import MediaItem, is_uuid
 from studiowright.images import stage_for_upload
 from studiowright.music.options import (
     AudioFormat,
@@ -329,16 +329,28 @@ class Studio:
             flow = await FlowPage.open(self.session, project_id, role="download")
             out = self._out_dir(out_dir)
             files = []
-            grid_urls: dict[str, dict[str, str]] | None = None
+            listed: dict[str, MediaItem] | None = None
             errors: dict[str, str] = {}
             paused: str | None = None
+
+            async def project_media() -> dict[str, MediaItem]:
+                # The project's own list: every medium's id, kind and the id its edit view
+                # opens by (an image's opens only by that one).
+                nonlocal listed
+                if listed is None:
+                    listed = {item.media_id: item for item in await flow.list_media()}
+                return listed
+
+            async def listing(media_id: str) -> MediaItem | None:
+                return (await project_media()).get(media_id)
+
             for requested in media_ids:
                 try:
                     media_id = self._full_media_id(project_id, requested)
                     if media_id is None:
-                        # An unknown prefix: look it up among the media the grid page knows.
-                        grid_urls = grid_urls or await flow.fresh_media_urls()
-                        matches = [m for m in grid_urls if m.startswith(requested.lower())]
+                        # An unknown prefix: look it up among the project's media.
+                        known = await project_media()
+                        matches = [m for m in known if m.startswith(requested.lower())]
                         if len(matches) != 1:
                             raise FlowError(
                                 f"{requested!r} matches {len(matches)} media; give the full id"
@@ -348,14 +360,22 @@ class Studio:
                     if size:
                         if paused:
                             raise UpscaleRefused(paused, unusual=True)
+                        item = await listing(media_id)
+                        view_id = item.edit_id if item and item.edit_id else media_id
                         try:
-                            saved = await self._upscaled(flow, media_id, size, out)
+                            saved = await self._upscaled(flow, view_id, size, out)
                         except UpscaleRefused as exc:
                             if exc.unusual:
                                 # Do not keep asking: the rest would be refused too.
                                 paused = str(exc)
                             raise
                         target = _unique(out / f"{media_id}-{size}{saved.suffix}")
+                        saved.rename(target)
+                    elif (item := await listing(media_id)) and item.kind != "video":
+                        # Images: the edit view's own menu, at Flow's original size.
+                        view_id = item.edit_id or media_id
+                        saved = await flow.download_size(view_id, "1K", out, back=False)
+                        target = _unique(out / f"{media_id}{saved.suffix or '.jpg'}")
                         saved.rename(target)
                     else:
                         found = await flow.edit_view_urls(media_id)

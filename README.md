@@ -103,7 +103,8 @@ What makes it different:
 
 **Images (Google Flow)**
 - Nano Banana 2.1 (default), Nano Banana Pro and Nano Banana 2 Lite.
-- Aspect ratios 16:9, 4:3, 1:1, 3:4, 9:16; one to four images per call.
+- Aspect ratios 16:9, 4:3, 1:1, 3:4, 9:16, and with Nano Banana 2.1 also 21:9, 8:1, 4:1, 3:2,
+  5:4, 2:3, 4:5, 1:4, 1:8; one to four images per call.
 - Reference images from files or earlier results; each file is uploaded once per project
   and then reused by content.
 - Downloads at Flow's own sizes: 1K (original), 2K (upscaled by Flow), 4K where the plan
@@ -351,7 +352,7 @@ or in `~/.gemini/settings.json`:
 
 ```bash
 sw image "PROMPT" [--model nano-banana-2.1|nano-banana-pro|nano-banana-2-lite]
-                  [--aspect 16:9|4:3|1:1|3:4|9:16] [--count 1-4] [--ref FILE_OR_ID ...]
+                  [--aspect 16:9|4:3|1:1|3:4|9:16|21:9|4:1|…] [--count 1-4] [--ref FILE_OR_ID ...]
                   [--size 1K|2K|4K] [--project ID] [--out DIR] [--json]
 
 sw video "PROMPT" [--model omni-flash|omni-flash-1.2|veo-lite|veo-fast|veo-quality]

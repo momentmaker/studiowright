@@ -199,6 +199,8 @@ class MediaItem:
     title: str | None
     #: Seconds since the epoch, as Flow stamped it; None when only the grid was read.
     created: float | None = None
+    #: The id its edit view opens by (its workflow id); None when only the grid was read.
+    edit_id: str | None = None
 
 
 def _stamp(value: Any) -> float | None:
@@ -247,7 +249,7 @@ def project_media(payload: Any, project_id: str) -> list[MediaItem]:
         media_id = info[4]
         kind = "upload" if info[5] is None else "video" if media_id in clips else "image"
         title = info[0] if isinstance(info[0], str) else None
-        items.setdefault(media_id, MediaItem(media_id, kind, title, _stamp(info[1])))
+        items.setdefault(media_id, MediaItem(media_id, kind, title, _stamp(info[1]), node[0]))
     return sorted(items.values(), key=lambda item: item.created or 0.0, reverse=True)
 
 
