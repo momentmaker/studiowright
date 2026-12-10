@@ -13,11 +13,22 @@ def icon(name: str) -> str:
     return f":has(mat-icon:text-is('{name}'))"
 
 
-READY = ".settings-trigger-button"
+#: The settings button of the classic prompt box. Since December 2026 the agent panel's own
+#: composer has a settings button too, so an unscoped match would call the project ready while
+#: the panel hides the prompt box.
+READY = "flow-prompt-box .settings-trigger-button"
 #: Newer Flow accounts (seen 15 Oct 2026) open projects in "agent" mode: a side chat panel and an
-#: "Agent" chip in the prompt box. The classic settings button appears once both are off.
-AGENT_PANEL_CLOSE = f"flow-agent-panel button.header-action{icon('close')}"
-AGENT_CHIP_ON = "button.agent-mode-chip.agent-mode-chip-checked"
+#: "Agent" chip in the prompt box. The classic settings button appears once both are off. Since
+#: December 2026 the panel's close button shows ``right_panel_close`` and has no header class.
+AGENT_PANEL_CLOSE = (
+    f"flow-agent-panel button.header-action{icon('close')}, "
+    f"flow-agent-panel button{icon('right_panel_close')}"
+)
+#: The prompt box's agent toggle: a chip until December 2026, then a switch beside Generate.
+AGENT_CHIP_ON = (
+    "button.agent-mode-chip.agent-mode-chip-checked, "
+    "flow-agent-mode-switch button.switch.checked"
+)
 OVERLAY = ".cdk-overlay-pane"
 SETTINGS_PANE = f"{OVERLAY}:has([role='radiogroup'])"
 RADIO = "[role='radio']"
